@@ -1,9 +1,9 @@
 
+import { useEffect, useState } from "react";
+
 import {
   Search,
   Bell,
-  TrendingUp,
-  TrendingDown,
   AlertCircle,
   CheckCircle2,
   Clock,
@@ -22,6 +22,7 @@ import {
 
 import Sidebar from "./components/Sidebar";
 
+// Demo chart data (will become dynamic later)
 const ticketData = [
   { day: "Mon", tickets: 45 },
   { day: "Tue", tickets: 60 },
@@ -32,14 +33,7 @@ const ticketData = [
   { day: "Sun", tickets: 78 },
 ];
 
-const issues = [
-  { name: "Login failures", tickets: 128, priority: "High" },
-  { name: "Payment duplication", tickets: 86, priority: "High" },
-  { name: "Slow dashboard loading", tickets: 64, priority: "Medium" },
-  { name: "Password reset issues", tickets: 42, priority: "Low" },
-];
-
-function StatCard({ title, value, change, icon: Icon, positive }) {
+function StatCard({ title, value, change, icon: Icon }) {
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
       <div className="flex justify-between items-center">
@@ -49,19 +43,116 @@ function StatCard({ title, value, change, icon: Icon, positive }) {
 
       <h2 className="text-3xl font-bold mt-4">{value}</h2>
 
-      <p className={`text-xs mt-3 ${positive ? "text-emerald-400" : "text-red-400"}`}>
-        {change}
-      </p>
+      <p className="text-xs mt-3 text-slate-400">{change}</p>
     </div>
   );
 }
 
 function Dashboard() {
+  // Ticket data and loading states
+  const [tickets, setTickets] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // Ticket creation form states
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [priority, setPriority] = useState("Medium");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Fetch tickets when dashboard loads
+  useEffect(() => {
+    async function fetchTickets() {
+      try {
+        const response = await fetch(
+          "http://localhost:5001/api/tickets"
+        );
+
+        if (!response.ok) {
+          throw new Error("Failed to fetch tickets");
+        }
+
+        const data = await response.json();
+        setTickets(data);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchTickets();
+  }, []);
+
+  // Create a new ticket
+  async function createTicket(e) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError("");
+
+    try {
+      const response = await fetch(
+        "http://localhost:5001/api/tickets",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            title,
+            description,
+            priority,
+            category: "Uncategorized",
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Could not create ticket");
+      }
+
+      const newTicket = await response.json();
+
+      setTickets((previousTickets) => [
+        newTicket,
+        ...previousTickets,
+      ]);
+
+      setTitle("");
+      setDescription("");
+      setPriority("Medium");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  // Calculate dashboard statistics
+  const totalTickets = tickets.length;
+
+  const openTickets = tickets.filter(
+    (ticket) =>
+      ticket.status === "Open" ||
+      ticket.status === "In Progress"
+  ).length;
+
+  const resolvedTickets = tickets.filter(
+    (ticket) => ticket.status === "Resolved"
+  ).length;
+
+  const statusPercentage = (count) =>
+    totalTickets === 0
+      ? 0
+      : Math.round((count / totalTickets) * 100);
+
   return (
     <div className="min-h-screen bg-slate-950 text-white flex">
       <Sidebar />
 
       <main className="flex-1 p-8 overflow-y-auto">
+
+        {/* Header */}
         <header className="flex justify-between items-center mb-10">
           <div>
             <h1 className="text-3xl font-bold">Dashboard</h1>
@@ -73,111 +164,263 @@ function Dashboard() {
           <div className="flex items-center gap-5">
             <Search className="text-slate-400" />
             <Bell className="text-slate-400" />
+
             <div className="w-10 h-10 rounded-full bg-violet-600 flex items-center justify-center font-bold">
               S
             </div>
           </div>
         </header>
 
+        {/* Error message */}
+        {error && (
+          <div className="bg-red-500/10 text-red-400 p-4 rounded-xl mb-6">
+            {error}
+          </div>
+        )}
+
+        {/* Statistics */}
         <section className="grid grid-cols-4 gap-5 mb-8">
-          <StatCard title="Total Tickets" value="1,284" change="+12.5% this week" icon={Ticket} positive />
-          <StatCard title="Open Issues" value="186" change="+8.2% this week" icon={AlertCircle} positive={false} />
-          <StatCard title="Resolved" value="1,098" change="+18.4% this week" icon={CheckCircle2} positive />
-          <StatCard title="Avg. Resolution" value="4.2 hrs" change="-15% this week" icon={Clock} positive />
+          <StatCard
+            title="Total Tickets"
+            value={loading ? "..." : totalTickets}
+            change="From your database"
+            icon={Ticket}
+          />
+
+          <StatCard
+            title="Open Issues"
+            value={loading ? "..." : openTickets}
+            change="Open + In Progress"
+            icon={AlertCircle}
+          />
+
+          <StatCard
+            title="Resolved"
+            value={loading ? "..." : resolvedTickets}
+            change="Successfully resolved"
+            icon={CheckCircle2}
+          />
+
+          <StatCard
+            title="Avg. Resolution"
+            value="—"
+            change="Requires resolution time tracking"
+            icon={Clock}
+          />
         </section>
 
+        {/* Charts */}
         <section className="grid grid-cols-3 gap-5">
+
           <div className="col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-6">
             <div className="flex justify-between mb-6">
-              <h2 className="font-semibold text-lg">Ticket Trends</h2>
-              <span className="text-sm text-slate-400">Last 7 days</span>
+              <h2 className="font-semibold text-lg">
+                Ticket Trends
+              </h2>
+
+              <span className="text-sm text-slate-400">
+                Demo data
+              </span>
             </div>
 
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={ticketData}>
                   <defs>
-                    <linearGradient id="ticketGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
+                    <linearGradient
+                      id="ticketGradient"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="5%"
+                        stopColor="#8b5cf6"
+                        stopOpacity={0.4}
+                      />
+
+                      <stop
+                        offset="95%"
+                        stopColor="#8b5cf6"
+                        stopOpacity={0}
+                      />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid stroke="#334155" strokeDasharray="3 3" />
+
+                  <CartesianGrid
+                    stroke="#334155"
+                    strokeDasharray="3 3"
+                  />
+
                   <XAxis dataKey="day" stroke="#94a3b8" />
                   <YAxis stroke="#94a3b8" />
-                  <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #334155" }} />
-                  <Area type="monotone" dataKey="tickets" stroke="#8b5cf6" fill="url(#ticketGradient)" />
+
+                  <Tooltip
+                    contentStyle={{
+                      background: "#0f172a",
+                      border: "1px solid #334155",
+                    }}
+                  />
+
+                  <Area
+                    type="monotone"
+                    dataKey="tickets"
+                    stroke="#8b5cf6"
+                    fill="url(#ticketGradient)"
+                  />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
           </div>
 
+          {/* Ticket Status */}
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
-            <h2 className="font-semibold text-lg mb-6">Ticket Status</h2>
+            <h2 className="font-semibold text-lg mb-6">
+              Ticket Status
+            </h2>
 
-            <div className="space-y-6">
-              <div>
+            {[
+              {
+                name: "Resolved",
+                count: resolvedTickets,
+                color: "bg-emerald-500",
+              },
+              {
+                name: "Open / In Progress",
+                count: openTickets,
+                color: "bg-violet-500",
+              },
+            ].map((item) => (
+              <div key={item.name} className="mb-6">
                 <div className="flex justify-between text-sm mb-2">
-                  <span className="text-slate-400">Resolved</span>
-                  <span>85%</span>
+                  <span className="text-slate-400">
+                    {item.name}
+                  </span>
+
+                  <span>
+                    {loading
+                      ? "..."
+                      : `${statusPercentage(item.count)}%`}
+                  </span>
                 </div>
+
                 <div className="h-2 bg-slate-800 rounded-full">
-                  <div className="h-2 bg-emerald-500 rounded-full w-[85%]" />
+                  <div
+                    className={`h-2 ${item.color} rounded-full`}
+                    style={{
+                      width: `${statusPercentage(item.count)}%`,
+                    }}
+                  />
                 </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-sm mb-2">
-                  <span className="text-slate-400">Open</span>
-                  <span>12%</span>
-                </div>
-                <div className="h-2 bg-slate-800 rounded-full">
-                  <div className="h-2 bg-violet-500 rounded-full w-[12%]" />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-sm mb-2">
-                  <span className="text-slate-400">Pending</span>
-                  <span>3%</span>
-                </div>
-                <div className="h-2 bg-slate-800 rounded-full">
-                  <div className="h-2 bg-amber-500 rounded-full w-[3%]" />
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="mt-8 bg-slate-900 border border-slate-800 rounded-xl p-6">
-          <div className="flex justify-between mb-6">
-            <h2 className="font-semibold text-lg">Top Recurring Issues</h2>
-            <button className="text-violet-400 text-sm">View all</button>
-          </div>
-
-          <div className="space-y-4">
-            {issues.map((issue) => (
-              <div key={issue.name} className="flex justify-between items-center border-b border-slate-800 pb-4 last:border-0">
-                <div>
-                  <p className="font-medium">{issue.name}</p>
-                  <p className="text-sm text-slate-500 mt-1">
-                    {issue.tickets} related tickets
-                  </p>
-                </div>
-
-                <span className={`text-xs px-3 py-1 rounded-full ${
-                  issue.priority === "High"
-                    ? "bg-red-500/10 text-red-400"
-                    : issue.priority === "Medium"
-                    ? "bg-amber-500/10 text-amber-400"
-                    : "bg-emerald-500/10 text-emerald-400"
-                }`}>
-                  {issue.priority} Priority
-                </span>
               </div>
             ))}
           </div>
         </section>
+
+        {/* Create Ticket Form */}
+        <section className="mt-8 bg-slate-900 border border-slate-800 rounded-xl p-6">
+          <h2 className="font-semibold text-lg mb-5">
+            Create New Ticket
+          </h2>
+
+          <form onSubmit={createTicket} className="space-y-4">
+            <input
+              className="w-full bg-slate-800 rounded-lg p-3 outline-none"
+              placeholder="Ticket title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+            />
+
+            <textarea
+              className="w-full bg-slate-800 rounded-lg p-3 outline-none"
+              placeholder="Describe the issue"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              required
+            />
+
+            <select
+              className="bg-slate-800 rounded-lg p-3"
+              value={priority}
+              onChange={(e) => setPriority(e.target.value)}
+            >
+              <option>Low</option>
+              <option>Medium</option>
+              <option>High</option>
+            </select>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-5 py-3 rounded-lg"
+            >
+              {submitting ? "Creating..." : "Create Ticket"}
+            </button>
+          </form>
+        </section>
+
+        {/* Recent Tickets */}
+        <section className="mt-8 bg-slate-900 border border-slate-800 rounded-xl p-6">
+          <div className="flex justify-between mb-6">
+            <h2 className="font-semibold text-lg">
+              Recent Tickets
+            </h2>
+
+            <span className="text-sm text-slate-400">
+              {totalTickets} total
+            </span>
+          </div>
+
+          {loading ? (
+            <p className="text-slate-400">
+              Loading tickets...
+            </p>
+          ) : tickets.length === 0 ? (
+            <p className="text-slate-400">
+              No tickets found.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {tickets.map((ticket) => (
+                <div
+                  key={ticket.id}
+                  className="flex justify-between items-center border-b border-slate-800 pb-4 last:border-0"
+                >
+                  <div>
+                    <p className="font-medium">
+                      {ticket.title}
+                    </p>
+
+                    <p className="text-sm text-slate-500 mt-1">
+                      {ticket.category} · Ticket #{ticket.id}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-slate-400">
+                      {ticket.priority}
+                    </span>
+
+                    <span
+                      className={`text-xs px-3 py-1 rounded-full ${
+                        ticket.status === "Resolved"
+                          ? "bg-emerald-500/10 text-emerald-400"
+                          : ticket.status === "In Progress"
+                          ? "bg-amber-500/10 text-amber-400"
+                          : "bg-violet-500/10 text-violet-400"
+                      }`}
+                    >
+                      {ticket.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
       </main>
     </div>
   );
