@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Ticket,
+  Sparkles,
 } from "lucide-react";
 
 import {
@@ -59,6 +60,9 @@ function Dashboard() {
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("Medium");
   const [submitting, setSubmitting] = useState(false);
+
+  // Track which ticket is being analysed
+  const [analyzingId, setAnalyzingId] = useState(null);
 
   // Fetch tickets when dashboard loads
   useEffect(() => {
@@ -125,6 +129,37 @@ function Dashboard() {
       setError(err.message);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  // Analyse a ticket using Llama through Ollama
+  async function analyzeTicket(ticketId) {
+    setAnalyzingId(ticketId);
+    setError("");
+
+    try {
+      const response = await fetch(
+        `http://localhost:5001/api/tickets/${ticketId}/analyze`,
+        {
+          method: "POST",
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("AI analysis failed");
+      }
+
+      const updatedTicket = await response.json();
+
+      setTickets((previousTickets) =>
+        previousTickets.map((ticket) =>
+          ticket.id === ticketId ? updatedTicket : ticket
+        )
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setAnalyzingId(null);
     }
   }
 
@@ -388,7 +423,7 @@ function Dashboard() {
                   key={ticket.id}
                   className="flex justify-between items-center border-b border-slate-800 pb-4 last:border-0"
                 >
-                  <div>
+                  <div className="flex-1 min-w-0">
                     <p className="font-medium">
                       {ticket.title}
                     </p>
@@ -396,11 +431,24 @@ function Dashboard() {
                     <p className="text-sm text-slate-500 mt-1">
                       {ticket.category} · Ticket #{ticket.id}
                     </p>
+
+                    {ticket.summary && (
+                      <p className="text-sm text-slate-400 mt-2">
+                        <span className="text-violet-400">
+                          AI Summary:
+                        </span>{" "}
+                        {ticket.summary}
+                      </p>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 ml-4">
                     <span className="text-xs text-slate-400">
                       {ticket.priority}
+                    </span>
+
+                    <span className="text-xs text-slate-400">
+                      {ticket.sentiment}
                     </span>
 
                     <span
@@ -414,6 +462,18 @@ function Dashboard() {
                     >
                       {ticket.status}
                     </span>
+
+                    <button
+                      onClick={() => analyzeTicket(ticket.id)}
+                      disabled={analyzingId === ticket.id}
+                      className="flex items-center gap-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-3 py-2 rounded-lg text-xs whitespace-nowrap"
+                    >
+                      <Sparkles size={14} />
+
+                      {analyzingId === ticket.id
+                        ? "Analyzing..."
+                        : "Analyze with AI"}
+                    </button>
                   </div>
                 </div>
               ))}

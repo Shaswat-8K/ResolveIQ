@@ -17,6 +17,13 @@ db.exec(`
   )
 `);
 
+// Add summary column if it doesn't already exist
+const columns = db.prepare("PRAGMA table_info(tickets)").all();
+
+if (!columns.some((column) => column.name === "summary")) {
+  db.exec("ALTER TABLE tickets ADD COLUMN summary TEXT");
+}
+
 console.log('Database connected and tickets table ready!');
 
 module.exports = db;
