@@ -17,13 +17,19 @@ db.exec(`
   )
 `);
 
-// Add summary column if it doesn't already exist
-const columns = db.prepare("PRAGMA table_info(tickets)").all();
+// Add missing columns safely
+const columns = db.prepare(
+  'PRAGMA table_info(tickets)'
+).all();
 
-if (!columns.some((column) => column.name === "summary")) {
-  db.exec("ALTER TABLE tickets ADD COLUMN summary TEXT");
+if (!columns.some(column => column.name === 'summary')) {
+  db.exec('ALTER TABLE tickets ADD COLUMN summary TEXT');
 }
 
-console.log('Database connected and tickets table ready!');
+if (!columns.some(column => column.name === 'embedding')) {
+  db.exec('ALTER TABLE tickets ADD COLUMN embedding TEXT');
+}
+
+console.log('Database connected and ready!');
 
 module.exports = db;

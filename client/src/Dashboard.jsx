@@ -23,7 +23,7 @@ import {
 
 import Sidebar from "./components/Sidebar";
 
-// Demo chart data (will become dynamic later)
+// Demo chart data
 const ticketData = [
   { day: "Mon", tickets: 45 },
   { day: "Tue", tickets: 60 },
@@ -61,8 +61,12 @@ function Dashboard() {
   const [priority, setPriority] = useState("Medium");
   const [submitting, setSubmitting] = useState(false);
 
-  // Track which ticket is being analysed
+  // AI analysis state
   const [analyzingId, setAnalyzingId] = useState(null);
+
+  // Duplicate detection states
+  const [checkingDuplicateId, setCheckingDuplicateId] = useState(null);
+  const [duplicateResults, setDuplicateResults] = useState({});
 
   // Fetch tickets when dashboard loads
   useEffect(() => {
@@ -132,7 +136,7 @@ function Dashboard() {
     }
   }
 
-  // Analyse a ticket using Llama through Ollama
+  // Analyze a ticket using Llama through Ollama
   async function analyzeTicket(ticketId) {
     setAnalyzingId(ticketId);
     setError("");
@@ -160,6 +164,42 @@ function Dashboard() {
       setError(err.message);
     } finally {
       setAnalyzingId(null);
+    }
+  }
+
+  // Find semantically similar tickets
+  async function findDuplicates(ticketId) {
+    setCheckingDuplicateId(ticketId);
+    setError("");
+
+    // Clear previous results for this ticket
+    setDuplicateResults((previous) => {
+      const updated = { ...previous };
+      delete updated[ticketId];
+      return updated;
+    });
+
+    try {
+      const response = await fetch(
+        `http://localhost:5001/api/tickets/${ticketId}/duplicates`
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Duplicate detection failed"
+        );
+      }
+
+      setDuplicateResults((previous) => ({
+        ...previous,
+        [ticketId]: data,
+      }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCheckingDuplicateId(null);
     }
   }
 
@@ -247,6 +287,7 @@ function Dashboard() {
         {/* Charts */}
         <section className="grid grid-cols-3 gap-5">
 
+          {/* Ticket Trends */}
           <div className="col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-6">
             <div className="flex justify-between mb-6">
               <h2 className="font-semibold text-lg">
@@ -417,66 +458,141 @@ function Dashboard() {
               No tickets found.
             </p>
           ) : (
-            <div className="space-y-4">
-              {tickets.map((ticket) => (
-                <div
-                  key={ticket.id}
-                  className="flex justify-between items-center border-b border-slate-800 pb-4 last:border-0"
-                >
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium">
-                      {ticket.title}
-                    </p>
+            <div className="space-y-5">
+              {tickets.map((ticket) => {
+                const duplicateData = duplicateResults[ticket.id];
 
-                    <p className="text-sm text-slate-500 mt-1">
-                      {ticket.category} · Ticket #{ticket.id}
-                    </p>
+                return (
+                  <div
+                    key={ticket.id}
+                    className="border-b border-slate-800 pb-5 last:border-0"
+                  >
+                    {/* Ticket information and actions */}
+                    <div className="flex flex-wrap justify-between items-center gap-4">
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium">
+                          {ticket.title}
+                        </p>
 
-                    {ticket.summary && (
-                      <p className="text-sm text-slate-400 mt-2">
-                        <span className="text-violet-400">
-                          AI Summary:
-                        </span>{" "}
-                        {ticket.summary}
-                      </p>
+                        <p className="text-sm text-slate-500 mt-1">
+                          {ticket.category} · Ticket #{ticket.id}
+                        </p>
+
+                        {ticket.summary && (
+                          <p className="text-sm text-slate-400 mt-2">
+                            <span className="text-violet-400">
+                              AI Summary:
+                            </span>{" "}
+                            {ticket.summary}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-xs text-slate-400">
+                          {ticket.priority}
+                        </span>
+
+                        <span className="text-xs text-slate-400">
+                          {ticket.sentiment}
+                        </span>
+
+                        <span
+                          className={`text-xs px-3 py-1 rounded-full ${
+                            ticket.status === "Resolved"
+                              ? "bg-emerald-500/10 text-emerald-400"
+                              : ticket.status === "In Progress"
+                              ? "bg-amber-500/10 text-amber-400"
+                              : "bg-violet-500/10 text-violet-400"
+                          }`}
+                        >
+                          {ticket.status}
+                        </span>
+
+                        {/* AI analysis button */}
+                        <button
+                          onClick={() => analyzeTicket(ticket.id)}
+                          disabled={analyzingId === ticket.id}
+                          className="flex items-center gap-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-3 py-2 rounded-lg text-xs whitespace-nowrap"
+                        >
+                          <Sparkles size={14} />
+
+                          {analyzingId === ticket.id
+                            ? "Analyzing..."
+                            : "Analyze with AI"}
+                        </button>
+
+                        {/* Duplicate detection button */}
+                        <button
+                          onClick={() => findDuplicates(ticket.id)}
+                          disabled={checkingDuplicateId === ticket.id}
+                          className="flex items-center gap-2 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 px-3 py-2 rounded-lg text-xs whitespace-nowrap"
+                        >
+                          <Search size={14} />
+
+                          {checkingDuplicateId === ticket.id
+                            ? "Searching..."
+                            : "Find Similar"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Duplicate detection results */}
+                    {duplicateData && (
+                      <div className="mt-4 ml-2 bg-slate-800/70 border border-slate-700 rounded-xl p-4">
+                        <div className="flex justify-between items-center mb-3">
+                          <h3 className="font-semibold text-sm text-violet-300">
+                            Similar Tickets
+                          </h3>
+
+                          <span className="text-xs text-slate-400">
+                            {duplicateData.matchesFound} match(es)
+                          </span>
+                        </div>
+
+                        {duplicateData.matchesFound === 0 ? (
+                          <p className="text-sm text-slate-400">
+                            No similar tickets found. This appears to be a unique issue.
+                          </p>
+                        ) : (
+                          <div className="space-y-3">
+                            {duplicateData.duplicates.map((match) => (
+                              <div
+                                key={match.id}
+                                className="bg-slate-900 rounded-lg p-3 flex flex-wrap justify-between items-center gap-3"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-medium text-sm">
+                                    {match.title}
+                                  </p>
+
+                                  <p className="text-xs text-slate-400 mt-1">
+                                    Ticket #{match.id} · {match.category}
+                                  </p>
+
+                                  <p className="text-xs text-slate-500 mt-1">
+                                    {match.description}
+                                  </p>
+                                </div>
+
+                                <div className="text-right shrink-0">
+                                  <p className="text-lg font-bold text-emerald-400">
+                                    {(match.similarity * 100).toFixed(2)}%
+                                  </p>
+
+                                  <p className="text-xs text-slate-500">
+                                    Similarity
+                                  </p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
-
-                  <div className="flex items-center gap-3 ml-4">
-                    <span className="text-xs text-slate-400">
-                      {ticket.priority}
-                    </span>
-
-                    <span className="text-xs text-slate-400">
-                      {ticket.sentiment}
-                    </span>
-
-                    <span
-                      className={`text-xs px-3 py-1 rounded-full ${
-                        ticket.status === "Resolved"
-                          ? "bg-emerald-500/10 text-emerald-400"
-                          : ticket.status === "In Progress"
-                          ? "bg-amber-500/10 text-amber-400"
-                          : "bg-violet-500/10 text-violet-400"
-                      }`}
-                    >
-                      {ticket.status}
-                    </span>
-
-                    <button
-                      onClick={() => analyzeTicket(ticket.id)}
-                      disabled={analyzingId === ticket.id}
-                      className="flex items-center gap-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-3 py-2 rounded-lg text-xs whitespace-nowrap"
-                    >
-                      <Sparkles size={14} />
-
-                      {analyzingId === ticket.id
-                        ? "Analyzing..."
-                        : "Analyze with AI"}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
