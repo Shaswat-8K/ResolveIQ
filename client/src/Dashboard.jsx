@@ -68,6 +68,17 @@ function Dashboard() {
   const [checkingDuplicateId, setCheckingDuplicateId] = useState(null);
   const [duplicateResults, setDuplicateResults] = useState({});
 
+  // Issue clustering states
+  const [clusters, setClusters] = useState([]);
+  const [clusterStats, setClusterStats] = useState({
+    totalTicketsAnalyzed: 0,
+    totalClusters: 0,
+    unclusteredTickets: 0,
+  });
+  const [loadingClusters, setLoadingClusters] = useState(false);
+  const [clusterError, setClusterError] = useState("");
+  const [clustersGenerated, setClustersGenerated] = useState(false);
+
   // Fetch tickets when dashboard loads
   useEffect(() => {
     async function fetchTickets() {
@@ -129,6 +140,9 @@ function Dashboard() {
       setTitle("");
       setDescription("");
       setPriority("Medium");
+
+      // New tickets can change existing clusters
+      setClustersGenerated(false);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -160,6 +174,8 @@ function Dashboard() {
           ticket.id === ticketId ? updatedTicket : ticket
         )
       );
+
+      setClustersGenerated(false);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -200,6 +216,40 @@ function Dashboard() {
       setError(err.message);
     } finally {
       setCheckingDuplicateId(null);
+    }
+  }
+
+  // Generate issue clusters
+  async function fetchClusters() {
+    setLoadingClusters(true);
+    setClusterError("");
+
+    try {
+      const response = await fetch(
+        "http://localhost:5001/api/clusters"
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Failed to fetch clusters"
+        );
+      }
+
+      setClusters(data.clusters);
+
+      setClusterStats({
+        totalTicketsAnalyzed: data.totalTicketsAnalyzed,
+        totalClusters: data.totalClusters,
+        unclusteredTickets: data.unclusteredTickets,
+      });
+
+      setClustersGenerated(true);
+    } catch (err) {
+      setClusterError(err.message);
+    } finally {
+      setLoadingClusters(false);
     }
   }
 
@@ -595,6 +645,176 @@ function Dashboard() {
               })}
             </div>
           )}
+        </section>
+
+        {/* Issue Clusters */}
+        <section className="mt-8 bg-slate-900 border border-slate-800 rounded-xl p-6">
+
+          <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+            <div>
+              <h2 className="font-semibold text-lg">
+                Issue Clusters
+              </h2>
+
+              <p className="text-sm text-slate-400 mt-1">
+                Automatically grouped related support tickets
+              </p>
+            </div>
+
+            <button
+              onClick={fetchClusters}
+              disabled={loadingClusters}
+              className="bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-2 rounded-lg text-sm"
+            >
+              {loadingClusters ? "Analyzing..." : "Generate Clusters"}
+            </button>
+          </div>
+
+          {/* Cluster error */}
+          {clusterError && (
+            <p className="text-red-400 text-sm mb-4">
+              {clusterError}
+            </p>
+          )}
+
+          {/* Cluster statistics */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+
+            <div className="bg-slate-800 rounded-lg p-4">
+              <p className="text-slate-400 text-xs">
+                Tickets Analyzed
+              </p>
+
+              <h3 className="text-2xl font-bold mt-2">
+                {clusterStats.totalTicketsAnalyzed}
+              </h3>
+            </div>
+
+            <div className="bg-slate-800 rounded-lg p-4">
+              <p className="text-slate-400 text-xs">
+                Clusters Found
+              </p>
+
+              <h3 className="text-2xl font-bold mt-2 text-violet-400">
+                {clusterStats.totalClusters}
+              </h3>
+            </div>
+
+            <div className="bg-slate-800 rounded-lg p-4">
+              <p className="text-slate-400 text-xs">
+                Unclustered Tickets
+              </p>
+
+              <h3 className="text-2xl font-bold mt-2">
+                {clusterStats.unclusteredTickets}
+              </h3>
+            </div>
+
+          </div>
+
+          {/* Cluster results */}
+          {!clustersGenerated && !loadingClusters ? (
+            <p className="text-slate-400 text-sm">
+              Click Generate Clusters to discover related customer issues.
+            </p>
+          ) : loadingClusters ? (
+            <p className="text-slate-400 text-sm">
+              Analyzing ticket similarities and generating clusters...
+            </p>
+          ) : clusters.length === 0 ? (
+            <p className="text-slate-400 text-sm">
+              No related ticket groups found. Your tickets may represent unique issues.
+            </p>
+          ) : (
+            <div className="space-y-5">
+
+              {clusters.map((cluster) => (
+                <div
+                  key={cluster.clusterId}
+                  className="border border-slate-700 rounded-xl p-5"
+                >
+
+                  <div className="flex justify-between items-center mb-4">
+                    <div>
+                      <h3 className="font-semibold text-violet-300">
+                        {cluster.name}
+                      </h3>
+
+                      <p className="text-xs text-slate-400 mt-1">
+                        {cluster.ticketCount} related tickets
+                      </p>
+                    </div>
+
+                    <span className="bg-violet-500/10 text-violet-400 text-xs px-3 py-1 rounded-full">
+                      Cluster #{cluster.clusterId}
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+
+                    {cluster.tickets.map((ticket) => (
+                      <div
+                        key={ticket.id}
+                        className="bg-slate-800 rounded-lg p-4"
+                      >
+
+                        <div className="flex flex-wrap justify-between gap-3">
+
+                          <div className="min-w-0">
+                            <p className="font-medium text-sm">
+                              {ticket.title}
+                            </p>
+
+                            <p className="text-xs text-slate-400 mt-1">
+                              Ticket #{ticket.id} · {ticket.category}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 flex-wrap">
+
+                            <span
+                              className={`text-xs px-2 py-1 rounded-full ${
+                                ticket.priority === "High"
+                                  ? "bg-red-500/10 text-red-400"
+                                  : ticket.priority === "Medium"
+                                  ? "bg-amber-500/10 text-amber-400"
+                                  : "bg-emerald-500/10 text-emerald-400"
+                              }`}
+                            >
+                              {ticket.priority}
+                            </span>
+
+                            <span
+                              className={`text-xs px-2 py-1 rounded-full ${
+                                ticket.status === "Resolved"
+                                  ? "bg-emerald-500/10 text-emerald-400"
+                                  : ticket.status === "In Progress"
+                                  ? "bg-amber-500/10 text-amber-400"
+                                  : "bg-violet-500/10 text-violet-400"
+                              }`}
+                            >
+                              {ticket.status}
+                            </span>
+
+                          </div>
+
+                        </div>
+
+                        <p className="text-sm text-slate-400 mt-3">
+                          {ticket.description}
+                        </p>
+
+                      </div>
+                    ))}
+
+                  </div>
+
+                </div>
+              ))}
+
+            </div>
+          )}
+
         </section>
 
       </main>

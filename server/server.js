@@ -4,6 +4,7 @@ const cors = require('cors');
 const db = require('./db');
 const generateEmbedding = require('./embedding');
 const cosineSimilarity = require('./similarity');
+const clusterTickets = require('./clustering');
 
 const app = express();
 
@@ -43,11 +44,9 @@ app.post('/api/tickets', async (req, res) => {
       });
     }
 
-    // Generate embedding
     const ticketText = `${title}. ${description}`;
     const embedding = await generateEmbedding(ticketText);
 
-    // Save ticket and embedding
     const result = db.prepare(`
       INSERT INTO tickets
       (title, description, category, priority, embedding)
@@ -340,12 +339,10 @@ app.get('/api/tickets/:id/duplicates', (req, res) => {
       };
     });
 
-    // Sort by similarity, highest first
     duplicates.sort(
       (a, b) => b.similarity - a.similarity
     );
 
-    // Filter potential matches
     const results = duplicates
       .filter(ticket => ticket.similarity >= 0.70)
       .map(ticket => ({
@@ -364,6 +361,60 @@ app.get('/api/tickets/:id/duplicates', (req, res) => {
 
     res.status(500).json({
       error: 'Failed to detect duplicate tickets',
+      details: error.message
+    });
+  }
+});
+
+// Day 5: Automatic issue clustering
+app.get('/api/clusters', (req, res) => {
+  try {
+    const tickets = db.prepare(`
+      SELECT id, title, description, category,
+             priority, sentiment, status, embedding
+      FROM tickets
+      WHERE embedding IS NOT NULL
+      ORDER BY id ASC
+    `).all();
+
+    const clusters = clusterTickets(tickets, 0.70);
+
+    const formattedClusters = clusters.map(
+      (cluster, index) => ({
+        clusterId: index + 1,
+        name: `Issue Cluster ${index + 1}`,
+        ticketCount: cluster.length,
+
+        tickets: cluster.map(ticket => ({
+          id: ticket.id,
+          title: ticket.title,
+          description: ticket.description,
+          category: ticket.category,
+          priority: ticket.priority,
+          sentiment: ticket.sentiment,
+          status: ticket.status
+        }))
+      })
+    );
+
+    const clusteredTicketCount = formattedClusters.reduce(
+      (total, cluster) => total + cluster.ticketCount,
+      0
+    );
+
+    res.json({
+      totalTicketsAnalyzed: tickets.length,
+      totalClusters: formattedClusters.length,
+      unclusteredTickets:
+        tickets.length - clusteredTicketCount,
+      clusters: formattedClusters
+    });
+
+  } catch (error) {
+    console.error('Clustering error:', error);
+
+    res.status(500).json({
+      error: 'Failed to generate ticket clusters',
       details: error.message
     });
   }
