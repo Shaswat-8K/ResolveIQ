@@ -420,6 +420,68 @@ app.get('/api/clusters', (req, res) => {
   }
 });
 
+// Day 6: Dashboard analytics
+app.get('/api/analytics', (req, res) => {
+  try {
+    // Total tickets
+    const totalTickets = db.prepare(`
+      SELECT COUNT(*) AS total
+      FROM tickets
+    `).get();
+
+    // Tickets grouped by category
+    const categoryStats = db.prepare(`
+      SELECT category, COUNT(*) AS count
+      FROM tickets
+      GROUP BY category
+      ORDER BY count DESC
+    `).all();
+
+    // Tickets grouped by priority
+    const priorityStats = db.prepare(`
+      SELECT priority, COUNT(*) AS count
+      FROM tickets
+      GROUP BY priority
+      ORDER BY count DESC
+    `).all();
+
+    // Tickets grouped by status
+    const statusStats = db.prepare(`
+      SELECT status, COUNT(*) AS count
+      FROM tickets
+      GROUP BY status
+      ORDER BY count DESC
+    `).all();
+
+    // Tickets grouped by creation date
+    const dailyStats = db.prepare(`
+      SELECT
+        date(created_at) AS day,
+        COUNT(*) AS tickets
+      FROM tickets
+      GROUP BY date(created_at)
+      ORDER BY day DESC
+      LIMIT 7
+    `).all().reverse();
+
+    res.json({
+      totalTickets: totalTickets.total,
+      categoryStats,
+      priorityStats,
+      statusStats,
+      dailyStats
+    });
+
+  } catch (error) {
+    console.error('Analytics error:', error);
+
+    res.status(500).json({
+      error: 'Failed to fetch dashboard analytics',
+      details: error.message
+    });
+  }
+});
+
 // Start server
 const PORT = 5001;
 
